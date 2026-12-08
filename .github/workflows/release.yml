@@ -1,0 +1,54 @@
+name: Release Windows Build
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name (e.g. v0.4.47-proxy)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install NASM
+        shell: pwsh
+        run: |
+          choco install nasm -y --no-progress
+          echo "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build installer and portable zip
+        shell: pwsh
+        run: |
+          cmd /c build-installer.cmd
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path "target\release\rustcord.exe" -DestinationPath "RustCord-portable.zip" -CompressionLevel Optimal
+
+      - name: Test workspace
+        run: cargo test --workspace
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: RustCord ${{ inputs.tag || github.ref_name }}
+          files: |
+            dist\RustCordSetup-*.exe
+            dist\RustCordSetup-*.exe.sha256
+            RustCord-portable.zip
+          generate_release_notes: true

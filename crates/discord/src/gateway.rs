@@ -69,6 +69,7 @@ pub enum GatewayCommand {
     /// `SelfPresenceStore.getLocalPresence()`): `{status, since, activities,
     /// afk}`. IDENTIFY carries it; a live session sends it when it changed.
     Presence(Value),
+    Reconnect,
     Shutdown,
 }
 
@@ -270,6 +271,7 @@ where
                     Some(GatewayCommand::Presence(p)) => {
                         state.presence.update(p, false, Instant::now());
                     }
+                    Some(GatewayCommand::Reconnect) => break,
                     Some(GatewayCommand::Shutdown) | None => return,
                 },
             }
@@ -622,9 +624,25 @@ where
             request.headers_mut().insert(name, v);
         }
     }
-    let ws = match tokio_tungstenite::connect_async_with_config(request, Some(config), false).await {
-        Ok((ws, _)) => ws,
-        Err(e) => return SessionEnd::Reconnect(format!("couldn't connect: {e}")),
+    let parsed_host_port = reqwest::Url::parse(url).ok().and_then(|parsed| {
+        let host = parsed.host_str()?.to_owned();
+        let port = parsed.port_or_known_default()?;
+        Some((host, port))
+    });
+    let ws = if let Some((host, port)) = parsed_host_port {
+        let tcp = match rc_proxy::connect_tcp(&host, port).await {
+            Ok(s) => s,
+            Err(e) => return SessionEnd::Reconnect(format!("couldn't connect: {e}")),
+        };
+        match tokio_tungstenite::client_async_tls_with_config(request, tcp, Some(config), None).await {
+            Ok((ws, _)) => ws,
+            Err(e) => return SessionEnd::Reconnect(format!("couldn't connect: {e}")),
+        }
+    } else {
+        match tokio_tungstenite::connect_async_with_config(request, Some(config), false).await {
+            Ok((ws, _)) => ws,
+            Err(e) => return SessionEnd::Reconnect(format!("couldn't connect: {e}")),
+        }
     };
     let (mut tx, mut rx) = ws.split();
     let mut zlib = flate2::Decompress::new(true);
@@ -655,6 +673,7 @@ where
             GatewayCommand::Presence(p) => {
                 st.presence.update(p, false, Instant::now());
             }
+            GatewayCommand::Reconnect => return SessionEnd::Reconnect("proxy configuration changed".into()),
             GatewayCommand::Shutdown => return SessionEnd::Shutdown,
         }
     }
@@ -838,6 +857,10 @@ where
                     if let Some(text) = st.presence.update(p, connected, Instant::now()).and_then(|op3| st.presence_out(&op3)) {
                         let _ = tx.send(WsMessage::Text(text)).await;
                     }
+                }
+                Some(GatewayCommand::Reconnect) => {
+                    let _ = tx.send(WsMessage::Close(None)).await;
+                    return SessionEnd::Reconnect("proxy configuration changed".into());
                 }
                 Some(GatewayCommand::Shutdown) | None => {
                     let _ = tx.send(WsMessage::Close(None)).await;

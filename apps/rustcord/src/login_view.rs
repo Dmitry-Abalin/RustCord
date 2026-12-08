@@ -70,13 +70,17 @@ impl LoginView {
         let script = include_str!("login-handoff.js").replace("__RUSTCORD_LOGIN_CAPABILITY__", &capability);
         let nav_link = send_link.clone();
         let (nav_ctx, popup_ctx, ipc_ctx) = (ctx.clone(), ctx.clone(), ctx.clone());
-        let view = WebViewBuilder::new()
+        let mut builder = WebViewBuilder::new()
             .with_url("https://discord.com/login")
             .with_user_agent(discord::fingerprint::user_agent())
             .with_incognito(true)
             .with_devtools(false)
             .with_background_color((background.r(), background.g(), background.b(), 255))
-            .with_initialization_script(script)
+            .with_initialization_script(script);
+        if let Some(proxy) = crate::proxy_store::wry_proxy_config() {
+            builder = builder.with_proxy_config(proxy);
+        }
+        let view = builder
             .with_navigation_handler(move |url| {
                 if allowed_navigation(&url) {
                     return true;

@@ -123,7 +123,11 @@ impl EmbedView {
         // YouTube sign-in) apart from everything else.
         let dir = crate::paths::cache_dir().map(|d| d.join("embed-player"));
         let mut context = Box::new(WebContext::new(dir));
-        let builder = WebViewBuilder::new_with_web_context(&mut context)
+        let mut builder = WebViewBuilder::new_with_web_context(&mut context);
+        if let Some(proxy) = crate::proxy_store::wry_proxy_config() {
+            builder = builder.with_proxy_config(proxy);
+        }
+        let builder = builder
             .with_custom_protocol("rustcord".into(), move |_, _| {
                 let body = served.lock().unwrap_or_else(|e| e.into_inner()).clone().into_bytes();
                 wry::http::Response::builder()

@@ -31,6 +31,7 @@ mod lottie;
 mod palette;
 mod paths;
 mod presence;
+mod proxy_store;
 mod shortcodes;
 mod spellcheck;
 mod highlight;
@@ -74,6 +75,7 @@ fn app_icon() -> egui::IconData {
 fn main() -> eframe::Result<()> {
     // Before anything (the log, the saved accounts) is written there.
     cache::make_folders_private();
+    proxy_store::load_into_runtime();
     #[cfg(target_os = "linux")]
     linux::prefer_x11();
     // The uninstaller's "delete my saved login": end every saved session at

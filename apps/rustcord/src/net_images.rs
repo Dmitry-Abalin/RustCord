@@ -621,7 +621,7 @@ impl NetImages {
             .enable_all()
             .build()
             .expect("image runtime");
-        let client = reqwest::Client::builder()
+        let client = rc_proxy::apply_reqwest_proxy(reqwest::Client::builder())
             .user_agent(concat!("RustCord/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(30))
             .pool_max_idle_per_host(MAX_CONCURRENT)

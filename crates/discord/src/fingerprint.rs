@@ -322,7 +322,7 @@ pub fn websocket_headers() -> [(&'static str, String); 5] {
 /// error-reporting one carries the build number. No token, nothing about
 /// the account; about 80 KB.
 pub async fn fetch_client_build_number() -> anyhow::Result<u64> {
-    let client = reqwest::Client::builder()
+    let client = rc_proxy::apply_reqwest_proxy(reqwest::Client::builder())
         .user_agent(user_agent())
         .timeout(std::time::Duration::from_secs(20))
         .build()?;

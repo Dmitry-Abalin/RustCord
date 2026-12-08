@@ -13,7 +13,8 @@ log = "0.4"
 rand = "0.8"
 # native-tls-alpn: offer HTTP/2 when connecting, so Discord's API is spoken
 # over HTTP/2 as a browser speaks it (without it, only HTTP/1.1).
-reqwest = { version = "0.12", features = ["json", "multipart", "stream", "native-tls-alpn"] }
+rc-proxy = { path = "../rc-proxy" }
+reqwest = { version = "0.12", features = ["json", "multipart", "stream", "native-tls-alpn", "socks"] }
 # Upload bodies read from disk while they are sent.
 bytes = "1.9"
 serde = { version = "1", features = ["derive"] }

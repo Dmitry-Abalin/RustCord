@@ -44,10 +44,8 @@ impl ApiError {
 
 #[derive(Clone)]
 pub struct Http {
-    /// Talks to discord.com with the web client's headers.
-    client: Client,
-    /// Plain client for everything else (CDN downloads, themes): no Discord headers.
-    plain: Client,
+    /// `(proxy_gen, discord_client, plain_client)` rebuilt automatically when proxy config changes.
+    clients: std::sync::Arc<std::sync::RwLock<(u64, Client, Client)>>,
     /// The login token, shared by every copy of this client: when Discord
     /// replaces it (READY's `auth_token`), the copies that tasks already hold
     /// send the new one too, never the one Discord has just retired.
@@ -426,21 +424,52 @@ fn sends_origin(method: &Method) -> bool {
     *method != Method::GET && *method != Method::HEAD
 }
 
+fn build_discord_client() -> Client {
+    rc_proxy::apply_reqwest_proxy(Client::builder())
+        .user_agent(crate::fingerprint::user_agent())
+        .default_headers(discord_headers())
+        .timeout(Duration::from_secs(30))
+        .build()
+        .expect("failed to build HTTP client")
+}
+
+fn build_plain_client() -> Client {
+    rc_proxy::apply_reqwest_proxy(Client::builder())
+        .user_agent(concat!("RustCord/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(60))
+        .redirect(https_only_redirects())
+        .build()
+        .expect("failed to build HTTP client")
+}
+
 impl Http {
     pub fn new(token: Option<String>) -> Self {
-        let client = Client::builder()
-            .user_agent(crate::fingerprint::user_agent())
-            .default_headers(discord_headers())
-            .timeout(Duration::from_secs(30))
-            .build()
-            .expect("failed to build HTTP client");
-        let plain = Client::builder()
-            .user_agent(concat!("RustCord/", env!("CARGO_PKG_VERSION")))
-            .timeout(Duration::from_secs(60))
-            .redirect(https_only_redirects())
-            .build()
-            .expect("failed to build HTTP client");
-        Self { client, plain, token: std::sync::Arc::new(std::sync::RwLock::new(token)), login: Default::default(), spotify: Default::default() }
+        let pgen = rc_proxy::generation();
+        let client = build_discord_client();
+        let plain = build_plain_client();
+        Self {
+            clients: std::sync::Arc::new(std::sync::RwLock::new((pgen, client, plain))),
+            token: std::sync::Arc::new(std::sync::RwLock::new(token)),
+            login: Default::default(),
+            spotify: Default::default(),
+        }
+    }
+
+    fn current_clients(&self) -> (Client, Client) {
+        let pgen = rc_proxy::generation();
+        {
+            let guard = self.clients.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if guard.0 == pgen {
+                return (guard.1.clone(), guard.2.clone());
+            }
+        }
+        let mut guard = self.clients.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if guard.0 != pgen {
+            guard.0 = pgen;
+            guard.1 = build_discord_client();
+            guard.2 = build_plain_client();
+        }
+        (guard.1.clone(), guard.2.clone())
     }
 
     /// Discord replaced the login token (see the gateway's `TokenRefreshed`):
@@ -501,14 +530,14 @@ impl Http {
     /// Client for non-Discord requests (themes, CDN files). Sends no token
     /// and none of the Discord headers: the only client that may be pointed
     /// at an address that came from someone else.
-    pub fn plain_client(&self) -> &Client {
-        &self.plain
+    pub fn plain_client(&self) -> Client {
+        self.current_clients().1
     }
 
     /// A request to Discord's API, with the headers a browser adds for it.
     fn discord_request(&self, method: Method, url: &str) -> reqwest::RequestBuilder {
         let origin = sends_origin(&method);
-        let req = self.client.request(method, url);
+        let req = self.current_clients().0.request(method, url);
         if origin {
             req.header("origin", "https://discord.com")
         } else {
@@ -797,7 +826,7 @@ impl Http {
                 UploadData::Disk(p) => file_body(p.clone()),
             };
             let resp = self
-                .plain
+                .plain_client()
                 .put(url)
                 .header("Content-Type", "application/octet-stream")
                 .header("Content-Length", size.to_string())

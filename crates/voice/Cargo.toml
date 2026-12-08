@@ -13,6 +13,7 @@ publish = false
 
 # Versions follow Serein's exact pins (its Cargo.toml / Cargo.lock at a0e72cc).
 [dependencies]
+rc-proxy = { path = "../rc-proxy" }
 tokio = { version = "1.50", features = ["rt", "macros", "sync", "time", "net"] }
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 # Serein's graph gets rustls' aws-lc-rs provider from other crates; this crate has none, so

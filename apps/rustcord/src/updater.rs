@@ -19,10 +19,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The latest published (not draft, not pre-release) release.
-const LATEST: &str = "https://api.github.com/repos/VRonGitHub/RustCord/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/Dmitry-Abalin/RustCord/releases/latest";
 /// Where installers are downloaded from (nothing else is run).
-const DOWNLOADS: &str = "https://github.com/VRonGitHub/RustCord/releases/download/";
-pub const RELEASES_PAGE: &str = "https://github.com/VRonGitHub/RustCord/releases";
+const DOWNLOADS: &str = "https://github.com/Dmitry-Abalin/RustCord/releases/download/";
+pub const RELEASES_PAGE: &str = "https://github.com/Dmitry-Abalin/RustCord/releases";
 const FIRST_CHECK: Duration = Duration::from_secs(60);
 const EVERY: Duration = Duration::from_secs(6 * 3600);
 const EXE: &str = "rustcord.exe";
@@ -140,7 +140,7 @@ fn run(status: &Mutex<Status>, wake: &Receiver<()>, ctx: &eframe::egui::Context,
         ctx.request_repaint();
     };
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
-    let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(60)).user_agent("RustCord").build() else { return };
+    let Ok(client) = rc_proxy::apply_reqwest_proxy(reqwest::Client::builder()).timeout(Duration::from_secs(60)).user_agent("RustCord").build() else { return };
     // The program the last update moved aside (it was running then).
     let _ = std::fs::remove_file(dir.join("rustcord.old"));
     let mut next = Instant::now() + first;

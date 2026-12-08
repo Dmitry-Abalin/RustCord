@@ -37,6 +37,53 @@ impl RustCord {
                     }
                 }
             }
+            // Proxy bar on top of the login screen so users can configure proxy before WebView2 loads.
+            let bar = Rect::from_min_size(area.min, vec2(area.width(), 34.0));
+            area.min.y = bar.bottom();
+            ui.painter().rect_filled(bar, 0.0, t.bg_secondary);
+            ui.allocate_new_ui(UiBuilder::new().max_rect(bar.shrink2(vec2(12.0, 4.0))), |ui| {
+                ui.horizontal_centered(|ui| {
+                    let summary = rc_proxy::get().summary();
+                    ui.label(
+                        RichText::new(format!("Network: {summary}"))
+                            .size(12.5)
+                            .color(t.text_muted),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let label = if self.proxy_ui.login_open {
+                            "Back to Login"
+                        } else {
+                            "Proxy"
+                        };
+                        let btn = Button::new(RichText::new(label).size(12.5).color(Color32::WHITE))
+                            .fill(if self.proxy_ui.login_open { t.accent } else { t.bg_floating })
+                            .min_size(vec2(76.0, 24.0));
+                        if ui.add(btn).clicked() {
+                            self.proxy_ui.login_open = !self.proxy_ui.login_open;
+                            if self.proxy_ui.login_open {
+                                self.proxy_ui.reload_from_runtime();
+                            }
+                        }
+                    });
+                });
+            });
+
+            if self.proxy_ui.login_open {
+                self.login.webview_rect = None;
+                let panel_w = area.width().min(540.0);
+                let panel_rect = Rect::from_center_size(
+                    area.center(),
+                    vec2(panel_w, area.height().min(420.0)),
+                );
+                ui.allocate_new_ui(UiBuilder::new().max_rect(panel_rect), |ui| {
+                    if self.proxy_ui.draw(ui, ctx, &t) {
+                        self.proxy_ui.login_open = false;
+                        self.login.open_error = None;
+                    }
+                });
+                return;
+            }
+
             match self.login.open_error.clone() {
                 // WebView2 couldn't start: say so, and offer another go.
                 Some(err) => {

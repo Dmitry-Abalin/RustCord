@@ -65,6 +65,7 @@ pub enum SettingsTab {
     Experimental,
     Plugins,
     Themes,
+    Proxy,
     About,
 }
 
@@ -145,6 +146,7 @@ static SETTLE_AT_MS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new
 pub struct RustCord {
     pub ctx: egui::Context,
     pub backend: Backend,
+    pub proxy_ui: crate::ui::proxy::ProxyUiState,
     pub demo: bool,
     pub screen: Screen,
     pub conn: ConnState,
@@ -717,6 +719,7 @@ impl RustCord {
             manage_accounts: None,
             switcher: None,
             login_view: None,
+            proxy_ui: crate::ui::proxy::ProxyUiState::default(),
             captcha: None,
             login_opened_at: None,
             retired_login_view: None,
@@ -3619,7 +3622,10 @@ impl RustCord {
             self.retire_login_view();
             return;
         }
-        let Some(rect) = self.login.webview_rect else { return };
+        let Some(rect) = self.login.webview_rect else {
+            self.retire_login_view();
+            return;
+        };
         let ppp = self.ctx.pixels_per_point();
         let Some(v) = &self.login_view else {
             match crate::login_view::LoginView::open(frame, &self.ctx, rect, ppp, self.theme.bg_tertiary) {

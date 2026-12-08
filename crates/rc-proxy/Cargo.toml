@@ -1,0 +1,16 @@
+[package]
+name = "rc-proxy"
+description = "Shared native SOCKS5 (TCP + UDP ASSOCIATE) and HTTP CONNECT proxy support for RustCord"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["default-tls", "socks"] }
+serde = { version = "1", features = ["derive"] }
+socket2 = "0.6"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }

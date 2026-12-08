@@ -1129,7 +1129,7 @@ unsafe fn audio_stream_to_play(reader: &windows::Win32::Media::MediaFoundation::
 #[cfg(windows)]
 fn enabled_audio_track_at(url: &str) -> Option<(usize, usize, u32)> {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
-    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10)).build().ok()?;
+    let client = rc_proxy::apply_reqwest_proxy(reqwest::Client::builder()).timeout(std::time::Duration::from_secs(10)).build().ok()?;
     enabled_audio_track(&mut |at, len| {
         rt.block_on(async {
             let range = format!("bytes={at}-{}", at + len.max(1) as u64 - 1);

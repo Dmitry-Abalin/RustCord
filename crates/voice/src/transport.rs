@@ -31,10 +31,12 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    net::{TcpStream, UdpSocket},
+    net::TcpStream,
     sync::watch,
     time::{Instant, MissedTickBehavior, timeout},
 };
+#[cfg(test)]
+use tokio::net::UdpSocket;
 use tokio_tungstenite::{
     Connector, MaybeTlsStream, WebSocketStream,
     tungstenite::{Message, protocol::WebSocketConfig},
@@ -426,14 +428,33 @@ pub(crate) async fn open_socket(
         headers.insert("user-agent", ua);
         headers.insert("origin", HeaderValue::from_static("https://discord.com"));
     }
-    tokio_tungstenite::connect_async_tls_with_config(
-        request,
-        Some(websocket_config()),
-        false,
-        Some(tls.clone()),
-    )
-    .await
-    .map(|(socket, _)| socket)
+    let parsed = url::Url::parse(url).ok().and_then(|u| {
+        let host = u.host_str()?.to_owned();
+        let port = u.port_or_known_default()?;
+        Some((host, port))
+    });
+    if let Some((host, port)) = parsed {
+        let tcp = rc_proxy::connect_tcp(&host, port)
+            .await
+            .map_err(tokio_tungstenite::tungstenite::Error::Io)?;
+        tokio_tungstenite::client_async_tls_with_config(
+            request,
+            tcp,
+            Some(websocket_config()),
+            Some(tls.clone()),
+        )
+        .await
+        .map(|(socket, _)| socket)
+    } else {
+        tokio_tungstenite::connect_async_tls_with_config(
+            request,
+            Some(websocket_config()),
+            false,
+            Some(tls.clone()),
+        )
+        .await
+        .map(|(socket, _)| socket)
+    }
 }
 /// Open the voice WebSocket, retrying with backoff: a refused, reset or timed-out attempt
 /// is often a momentary network change. `failed`/`timed_out` name the final outcome.
@@ -474,7 +495,7 @@ pub(crate) struct UdpFailures(Option<Instant>);
 impl UdpFailures {
     pub(crate) fn send(
         &mut self,
-        socket: &UdpSocket,
+        socket: &rc_proxy::VoiceUdpSocket,
         data: &[u8],
         outage: &'static str,
     ) -> Result<(), &'static str> {
@@ -503,7 +524,7 @@ pub(crate) fn transient_receive(error: &std::io::Error) -> bool {
 // Native voice UDP ping: signaling heartbeats alone do not maintain an idle
 // media path (notably a muted call).
 pub(crate) fn udp_keepalive(
-    socket: &UdpSocket,
+    socket: &rc_proxy::VoiceUdpSocket,
     failures: &mut UdpFailures,
     sequence: &mut u32,
 ) -> Result<(), &'static str> {
@@ -736,7 +757,8 @@ pub(crate) async fn run(
     // The roster message normally follows the session key within milliseconds; only after
     // this grace does a sole member conclude nobody else is in the call.
     let mut secured_at: Option<Instant> = None;
-    let mut udp: Option<UdpSocket> = None;
+    let mut udp: Option<rc_proxy::VoiceUdpSocket> = None;
+    let initial_proxy_gen = rc_proxy::generation();
     let mut next_udp_ping = Instant::now();
     let mut udp_ping_sequence = 0;
     let mut udp_failures = UdpFailures::default();
@@ -830,6 +852,11 @@ pub(crate) async fn run(
                 }
                 video.keyframe.store(true, Atomic::Release);
             }
+        }
+        if udp.as_ref().is_some_and(|u| u.control_closed())
+            || rc_proxy::generation() != initial_proxy_gen
+        {
+            return Err("Voice proxy changed or disconnected");
         }
         tokio::select! {
             _ = tokio::time::sleep_until(outgoing.deadline), if !outgoing.is_empty() || history.has_pending() => {
@@ -1295,7 +1322,7 @@ pub(crate) async fn run(
                                 if !data["modes"].as_array().is_some_and(|m| m.iter().any(|m| m.as_str() == Some(MODE))) {
                                     return Err("Required voice transport encryption is unavailable");
                                 }
-                                let socket = UdpSocket::bind(if address.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" }).await.map_err(|_| "Could not bind voice UDP socket")?;
+                                let mut socket = rc_proxy::VoiceUdpSocket::bind(&rc_proxy::get(), !address.is_ipv4()).await.map_err(|_| "Could not bind voice UDP socket")?;
                                 socket.connect(SocketAddr::new(address, port)).await.map_err(|_| "Could not connect voice UDP socket")?;
                                 socket.send(&discovery_request(ssrc)).await.map_err(|_| "Voice UDP discovery failed")?;
                                 udp = Some(socket);
@@ -1802,7 +1829,7 @@ mod tests {
     }
     #[tokio::test]
     async fn udp_send_errors_drop_datagrams_without_waiting_and_recover() {
-        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let mut socket = rc_proxy::VoiceUdpSocket::bind(&rc_proxy::ProxyConfig::default(), false).await.unwrap();
         let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         socket.connect(peer.local_addr().unwrap()).await.unwrap();
         // As in `run`, where the awaited discovery probe precedes any `try_send`.

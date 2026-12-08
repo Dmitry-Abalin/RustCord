@@ -31,6 +31,8 @@ pub enum Command {
     /// End another saved account's session at Discord (it logged out from
     /// Manage Accounts while not the active one).
     EndSession { token: String, done: Option<std::sync::mpsc::Sender<()>> },
+    /// Reconnect the live Discord gateway (e.g. after proxy settings changed).
+    ReconnectGateway,
     FetchMessages { channel: Id, before: Option<Id> },
     Send(OutgoingMessage),
     Edit { channel: Id, id: Id, content: String },
@@ -1628,6 +1630,11 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
             }
             Command::EndSession { token, done } => {
                 tokio::spawn(end_session(Http::new(Some(token)), done));
+            }
+            Command::ReconnectGateway => {
+                if let Some(g) = &gateway {
+                    let _ = g.send(GatewayCommand::Reconnect);
+                }
             }
             Command::FetchMessages { channel, before } => {
                 let (http, em) = (http.clone(), em.clone());

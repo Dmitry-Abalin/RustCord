@@ -23,6 +23,7 @@ pub mod select;
 pub mod motion;
 mod popups;
 pub mod process_viewer;
+pub mod proxy;
 mod profile;
 pub use profile::ProfileMore;
 mod profile_effect;

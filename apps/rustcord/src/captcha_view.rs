@@ -160,12 +160,16 @@ impl CaptchaView {
         let (send, answers) = sync_channel(1);
         let capability: String = (0..32).map(|_| format!("{:02x}", rand::random::<u8>())).collect::<String>() + ":";
         let prefix = capability.clone();
-        let view = WebViewBuilder::new()
+        let mut builder = WebViewBuilder::new()
             .with_url("https://discord.com/robots.txt")
             .with_user_agent(discord::fingerprint::user_agent())
             .with_incognito(true)
             .with_devtools(false)
-            .with_initialization_script(script(challenge, &capability))
+            .with_initialization_script(script(challenge, &capability));
+        if let Some(proxy) = crate::proxy_store::wry_proxy_config() {
+            builder = builder.with_proxy_config(proxy);
+        }
+        let view = builder
             .with_navigation_handler(|url| {
                 let ok = allowed_navigation(&url);
                 if !ok {

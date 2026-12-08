@@ -623,6 +623,7 @@ const NAV: &[(&str, &[Page])] = &[
         &[
             page(SettingsTab::Plugins, "Rencord Plugins", icon::PLUGIN, &[]),
             page(SettingsTab::Themes, "Themes", "appearance", &[]),
+            page(SettingsTab::Proxy, "Proxy", "system", &[]),
             page(SettingsTab::ProcessViewer, "Process Viewer", "developer", &[]),
             page(SettingsTab::Experimental, "Experimental", "experimental", &[]),
             page(SettingsTab::About, "About", icon::HELP, &[]),
@@ -1026,6 +1027,7 @@ impl RustCord {
                             SettingsTab::Experimental => self.experimental_tab(ui, &t),
                             SettingsTab::Plugins => self.plugins_tab(ui, &t),
                             SettingsTab::Themes => self.themes_tab(ui, &t),
+                            SettingsTab::Proxy => self.proxy_tab(ui, &t),
                             SettingsTab::About => self.about_tab(ui, &t),
                         }
                         ui.add_space(64.0);
@@ -3592,6 +3594,14 @@ fn mic_meter(ui: &mut Ui, level_db: f32, threshold_db: f32, width: f32) {
 }
 
 impl RustCord {
+    fn proxy_tab(&mut self, ui: &mut Ui, t: &Theme) {
+        heading(ui, t, "Proxy");
+        ui.add_space(4.0);
+        if self.proxy_ui.draw(ui, &self.ctx.clone(), t) {
+            self.backend.send(crate::backend::Command::ReconnectGateway);
+        }
+    }
+
     fn about_tab(&mut self, ui: &mut Ui, t: &Theme) {
         ui.horizontal(|ui| {
             ui.add(egui::Image::new(super::badges::rustcord_icon()).fit_to_exact_size(vec2(64.0, 64.0)));
